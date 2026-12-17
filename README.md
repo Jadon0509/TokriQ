@@ -1,6 +1,8 @@
 # TokriQ · Plan the meal. Save the cart.
 
  
+[Household app on GitHub Pages](https://jadon0509.github.io/TokriQ/live/) · [Self-hosting guide](HOUSEHOLD.md) · [Server](platform.mjs) · [Household source](household-source.tar.gz)
+ 
 [Open TokriQ Live](https://tokriq-live.gardengnat32.chatgpt.site) · [Autopilot architecture, evaluation and API](ENGINEERING.md)
 
 The live multi-role pilot and the original static pitch walkthrough are separate deployments. To try the household planner, open the live pilot and choose **Autopilot**.

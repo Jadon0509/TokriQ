@@ -1,0 +1,57 @@
+name: Train, test and publish
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['README.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: publish
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Train and export models
+        run: |
+          pip install scikit-learn==1.8.0 numpy==2.3.5 scipy==1.17.0 fastapi==0.141.1 httpx==0.28.1
+          OPENBLAS_NUM_THREADS=1 python train.py
+      - name: Build storefront and exercise transactions
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+          npm test
+          python -m unittest tests -v
+          python assets.py
+      - name: Verify the Docker image, mobile layout and recovery journey
+        run: |
+          docker build -t tokriq .
+          docker run -d --name shop -p 127.0.0.1:8000:8000 tokriq
+          curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8000/api/health
+          node verify.mjs
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+  deploy:
+    runs-on: ubuntu-24.04
+    needs: test
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deploy

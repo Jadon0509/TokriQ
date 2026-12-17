@@ -1,0 +1,69 @@
+name: Household integration and security
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '19 4 * * 1'
+permissions:
+  contents: read
+jobs:
+  postgres-redis:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: pilot
+          POSTGRES_PASSWORD: isolated-ci-only
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U pilot" --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Test household, key handling, forecasting and dependencies
+        run: |
+          mkdir .ci-store
+          tar -xzf household-source.tar.gz -C .ci-store
+          cp twin.mjs pulse.jsx embeddings.mjs .ci-store/app/
+          cp platform.mjs snapshot.mjs restore.mjs verify-platform.mjs bundle-household.mjs .ci-store/
+          cd .ci-store
+          npm ci --ignore-scripts --no-audit
+          npm audit --omit=dev --audit-level=high
+          node bundle-household.mjs
+          for suite in check*.mjs; do node "$suite"; done
+      - name: Check WebSocket, checkout, permissions and encrypted restore
+        working-directory: .ci-store
+        env:
+          NODE_ENV: test
+          DATABASE_URL: postgres://pilot:isolated-ci-only@127.0.0.1:5432/postgres
+          REDIS_URL: redis://127.0.0.1:6379
+          APP_ORIGIN: http://127.0.0.1:17089
+          PORT: '17089'
+        run: VAULT_KEY=$(openssl rand -hex 32) node verify-platform.mjs
+      - name: Build standalone image and smoke-test Swagger
+        run: |
+          export VAULT_KEY="$(openssl rand -hex 32)" DB_PASSWORD="$(openssl rand -hex 24)"
+          docker compose up -d --build
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 2 http://127.0.0.1:8080/health
+          curl -fsS http://127.0.0.1:8080/openapi.json | grep 'TokriQ household'
+          docker compose down
+      - name: Trigger the owner's deployment after checks
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          DEPLOY_HOOK: ${{ secrets.TOKRIQ_DEPLOY_HOOK }}
+        run: |
+          if [[ -n "$DEPLOY_HOOK" ]]; then
+            curl -fsS --proto '=https' --max-time 30 -o /dev/null -X POST "$DEPLOY_HOOK"
+          else
+            echo 'No external deployment hook configured. Pages deploys separately.'
+          fi

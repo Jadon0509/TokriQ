@@ -13,7 +13,7 @@ const initial={items:products,pantry:{},cart:{},orders:[],favorites:[],audit:[],
  history:Array.from({length:12},(_,i)=>({time:now-(i*2+1)*86400000,cart:i%2?{14:2,13:1,7:1}:{12:1,14:1,16:1},cost:i%2?169:129}))}
 const num=c=>Object.values(c).reduce((a,b)=>a+b,0)
 const qty=(c,id,n)=>{const next={...c};if(n>0)next[id]=n;else delete next[id];return next}
-const price=(n)=>n>0?'+'+money(n):money(n)
+const price=n=>n<0?money(-n)+' less':n>0?money(n)+' more':'Same price'
 const img=p=>'./'+p.img+'.png'
 const path='tokriq-v1'
 function Picture({p,small=false}){
@@ -37,8 +37,8 @@ function MapView({order}){
  <g fill="#143b2b" fontSize="13" fontWeight="700"><text x="15" y="205">Hub</text><text x={dest[0]-30} y={dest[1]-14}>{zones[order.zone]}</text></g></svg>
 }
 function App(){
- const [s,set]=useState(()=>{try{return JSON.parse(localStorage.getItem(path))||initial}catch{return initial}})
- const [page,view]=useState('Shop'),[modal,show]=useState(''),[q,search]=useState(''),[filter,group]=useState('All'),[pitch,guide]=useState(false)
+ const [s,set]=useState(()=>{try{return JSON.parse(sessionStorage.getItem('tokriq-return')?sessionStorage.getItem('tq-session'):localStorage.getItem(path))||initial}catch{return initial}})
+ const [page,view]=useState('Shop'),[modal,show]=useState(''),[q,search]=useState(''),[filter,group]=useState('All'),[pitch,guide]=useState(()=>!!sessionStorage.getItem('tokriq-return'))
  const [meal,choose]=useState('pizza'),[guests,people]=useState(8),[budget,limit]=useState(1500),[prompt,edit]=useState('Pizza night for 8 friends under ₹1500')
  const [tier,pick]=useState(1),[toast,msg]=useState(''),[rain,weather]=useState(false),[mode,changeMode]=useState('All')
  const [vision,scan]=useState(false),[active,select]=useState(''),[replace,substitute]=useState(null),[damage,report]=useState(false)
@@ -56,8 +56,8 @@ function App(){
  function notify(t){msg(t);clearTimeout(timer.current);timer.current=setTimeout(()=>msg(''),3400)}
  function patch(obj,event){set(old=>({...old,...obj,...(event?{audit:[new Date().toLocaleTimeString()+' · '+event,...old.audit].slice(0,80)}:{})}))}
  function go(p){view(p);show('');window.scrollTo(0,0);substitute(null);report(false)}
- function change(p){group(p);search('');go('Shop')}
- function cartQty(id,n){if(n>items[id].stock)return notify('Stock limit reached');patch({cart:qty(cart,id,n),mission:null})}
+ 
+ function cartQty(id,n){if(n>items[id].stock&&n>(cart[id]||0))return notify('Stock limit reached');patch({cart:qty(cart,id,n),mission:null})}
  function store(id,n){patch({pantry:qty(pantry,id,n)})}
  function productRow(id,n,kind='static'){
   const p=items[id]
@@ -93,16 +93,23 @@ function App(){
   patch({orders:orders.map(o=>o.id===order.id?{...o,...fields}:o),...extra},order.id+' · '+event)
  }
  function recover(order,id){
-  if(order.stage>1)return
-  update(order,{issue:id},'Stock exception reported for '+items[id].name)
+  if(order.stage>1||order.issue!=null)return
+  update(order,{issue:id},'Stock exception reported for '+items[id].name,{items:items.map(p=>p.id===id?{...p,stock:0}:p)})
   substitute(null)
  }
  function confirmSwap(o,a){
   if(a.over||spent+a.delta>month||o.stage>1)return
   const next=items.map(p=>p.id===a.id?{...p,stock:p.stock-a.qty}:p)
   const prices=[...o.prices];prices[a.id]=items[a.id].price
-  update(o,{cart:a.cart,cost:a.cost,eta:o.eta+3,prices,issue:null,change:items[o.issue].name+' → '+items[a.id].name+' · '+price(a.delta)},'Customer approved '+items[a.id].name,{items:next})
+  update(o,{cart:a.cart,cost:a.cost,eta:o.eta+3,prices,issue:null,before:o.cost,change:items[o.issue].name+' → '+items[a.id].name+' · '+price(a.delta)},'Customer approved '+items[a.id].name,{items:next})
   substitute(null);notify('Replacement confirmed · '+price(a.delta))
+ }
+ function alternate(o){
+  const stock=items.map(p=>({...p,stock:p.stock+(p.id===o.issue?0:o.cart[p.id]||0)}))
+  const home=Object.entries(o.mission?.used||{}).reduce((a,[k,n])=>({...a,[k]:(a[k]||0)+n}),pantry)
+  const size=o.mission?.guests||guests
+  const options=Object.keys(recipes).filter(k=>k!==o.mission?.meal).map(k=>({meal:k,...plans(k,size,stock,home)[0]})).filter(b=>!b.missing.length&&b.cost<=o.budget&&b.cost+spent-o.cost<=month&&num(b.cart))
+  return options.sort((a,b)=>a.cost-b.cost)[0]
  }
  function advance(o){
   if(o.issue!=null||o.stage>=3)return
@@ -112,10 +119,21 @@ function App(){
   if(o.stage!==3||o.review)return notify('Only one review per delivered order')
   update(o,{review:'Pending'},'Refund review requested');notify('Review queued for demo admin')
  }
- function newPitch(){guide(true);choose('pizza');people(8);limit(1500);edit('Pizza night for 8 friends under ₹1500');pick(1);go('Planner')}
- useEffect(()=>{document.documentElement.dataset.mode=s.theme?'dark':'light';try{localStorage.setItem(path,JSON.stringify(s))}catch{notify('Storage unavailable. This session is temporary.')}},[s])
+ function newPitch(){
+  if(!pitch){
+    if((s.audit.length||num(pantry)||month!==6000||bag)&&!window.confirm('Start a fresh pitch in a temporary store? Your current demo returns when you end the pitch.'))return
+    window.sessionStorage.setItem('tokriq-return',JSON.stringify(s))
+    set(initial);weather(false)
+  }
+  guide(true);choose('pizza');people(8);limit(1500);edit('Pizza night for 8 friends under ₹1500');pick(1);go('Planner')}
+ useEffect(()=>{document.documentElement.dataset.mode=s.theme?'dark':'light';try{if(!sessionStorage.getItem('tokriq-return'))localStorage.setItem(path,JSON.stringify(s));else sessionStorage.setItem('tq-session',JSON.stringify(s))}catch{notify('Storage unavailable. This session is temporary.')}},[s])
  useEffect(()=>{document.body.style.overflow=modal?'hidden':'';if(modal)drawer.current?.focus();function esc(e){if(e.key==='Escape')show('')}window.addEventListener('keydown',esc);return()=>window.removeEventListener('keydown',esc)},[modal])
  function title(name,desc){return <div className="title"><h2>{name}</h2><p>{desc}</p></div>}
+ function endPitch(){
+  const previous=sessionStorage.getItem('tokriq-return')
+  if(previous){set(JSON.parse(previous));sessionStorage.removeItem('tokriq-return');sessionStorage.removeItem('tq-session');go('Shop')}
+  guide(false)
+ }
  function guard(){return <div className="box stack"><div className="spread"><b>30-day budget</b><span>{money(spent)} / {money(month)}</span></div><progress max={month} value={spent}/><small>Includes sample purchase history. Remaining {money(Math.max(0,month-spent))}.</small><label>Spending limit　<input type="number" min="1" value={month||''} onChange={e=>patch({month:Math.max(0,Math.round(+e.target.value))})}/></label></div>}
  function shop(){return <>
   <div className="hero"><img src="./pizza.jpg" alt="Freshly baked pizza with basil and mozzarella"/>
@@ -137,7 +155,7 @@ function App(){
    <small>Intent classifier + pack allocation · Assumes water, oil, seasoning and basic equipment. Review substitutions before ordering.</small>
   </div>
   <div className="three">{baskets.map((b,i)=><article key={b.label} className={'panel stack '+(i===tier?'chosen':'')}><div className="spread"><h3>{b.label}</h3>{tier===i&&<Check color="#439c63"/>}</div><b className="big">{money(b.cost)}</b><p>{['Lowest-priced packs for the core meal.','House picks and drinks for the group.','Premium ingredients, drinks and seasonal fruit.'][i]}</p>
-    <div>{num(b.cart)} packs · {money(b.cost/guests)} per guest</div><span className={'chip '+(b.cost>budget||b.missing.length?'bad':'')}>{b.missing.length?'Missing '+b.missing.join(', '):b.cost>budget?money(b.cost-budget)+' over budget':money(budget-b.cost)+' under budget'}</span>
+    <div className="flex" style={{gap:0}}>{Object.keys(b.cart).slice(0,5).map(id=><img key={id} width="45" height="45" style={{objectFit:'contain',borderRadius:'50%',padding:4,marginRight:-5,background:'#fafaf0',border:'2px solid white'}} src={img(items[id])} alt={items[id].name}/>)}</div><div>{num(b.cart)} packs · {money(b.cost/guests)} per guest</div><span className={'chip '+(b.cost>budget||b.missing.length?'bad':'')}>{b.missing.length?'Missing '+b.missing.join(', '):b.cost>budget?money(b.cost-budget)+' over budget':money(budget-b.cost)+' under budget'}</span>
     <button className={tier===i?'primary':''} onClick={()=>pick(i)}>Select {b.label}</button></article>)}</div>
   <div className="two"><div className="panel stack"><div className="spread"><h3>Shopping list</h3><b>{money(plan.cost)}</b></div>
     {Object.entries(plan.cart).map(([id,n])=>productRow(id,n))}
@@ -159,7 +177,8 @@ function App(){
  function orderPage(){
   if(!curr)return <div className="panel stack"><h2>No orders yet</h2><p>Try the pizza mission, approve the basket and explore a stock change.</p><button className="primary" onClick={newPitch}>Start pitch demo</button></div>
   const o=curr,id=o.issue,choices=id==null?[]:swap(o,items,id),choice=choices.find(c=>c.id===replace)||choices[0]
-  const issueId=Number(Object.keys(o.cart).find(k=>swap(o,items,+k).length))
+  const backup=id!=null?alternate(o):null
+  const issueId=Number(Object.keys(o.cart).find(k=>swap(o,items,+k).length)??Object.keys(o.cart)[0])
   return <>{title('Your orders','Simulated fulfilment · Customer decisions are recorded in the local audit trail.')}
   <div className="filters">{orders.map(x=><button key={x.id} className={x.id===o.id?'on':''} onClick={()=>{select(x.id);substitute(null);report(false)}}>{x.id} · {x.cancelled?'Cancelled':steps[x.stage]}</button>)}</div>
   <div className="two"><div className="stack">
@@ -168,8 +187,10 @@ function App(){
     <progress max="3" value={o.stage}/><small>Illustrative route · Advance each demo step to move the rider.</small>
     {o.stage<3&&<button className="primary" disabled={id!=null} onClick={()=>advance(o)}>Advance to {steps[o.stage+1]} <Truck size={18}/></button>}
     {o.stage<=1&&id==null&&!o.change&&Number.isInteger(issueId)&&<button onClick={()=>recover(o,issueId)}>Simulate stockout · {items[issueId].name}</button>}
-    {o.change&&<p>Approved swap · {o.change}</p>}</div>
-    {o.stage===3&&<div className="panel stack"><h3>Order support</h3>{o.review?<p>Review · {o.review} {o.refunded?'· Simulated credit '+money(o.cost):''}</p>:<><button onClick={()=>report(!damage)}>Check a damaged package</button>{damage&&<Vision damage/>}<button onClick={()=>refund(o)}>Request refund review</button></>}</div>}
+    {o.change&&<div className="box accent stack"><div className="eyebrow"><Check size={18}/> Basket recovered</div>
+    <div className="spread"><div><small>Original</small><h3><s>{money(o.before??o.cost)}</s></h3></div><ArrowRight size={22}/><div><small>Approved</small><h3>{money(o.cost)}</h3></div><div><small>ETA change</small><h3>+3 min</h3></div></div>
+    <b>{o.change}</b><small>{money(o.budget-o.cost)} remaining from your order cap.</small></div>}</div>
+    {o.stage===3&&!o.cancelled&&<div className="panel stack"><h3>Order support</h3>{o.review?<p>Review · {o.review} {o.refunded?'· Simulated credit '+money(o.cost):''}</p>:<><button onClick={()=>report(!damage)}>Check a damaged package</button>{damage&&<Vision damage/>}<button onClick={()=>refund(o)}>Request refund review</button></>}</div>}
   </div>
   <div className="stack"><div className="panel stack">
    {id!=null&&<div className="box stack accent"><div className="eyebrow">Stock recovery</div><h3>{items[id].name} unavailable</h3><p>Dispatch paused. Your order stays unchanged until you decide.</p>
@@ -177,7 +198,7 @@ function App(){
      {choice&&<><div className="spread"><b>New total {money(choice.cost)}</b><span>Estimate +3 min</span></div><small>Same recipe, different ingredient. Confirm pack size, preferences and allergies yourself.</small>
      <button className="primary" disabled={choice.over||spent+choice.delta>month} onClick={()=>confirmSwap(o,choice)}>Approve replacement</button></>}
      {(!choice||choice.over||spent+choice.delta>month)&&<p>No selected swap fits available stock and both spending limits.</p>}
-     <button onClick={()=>{choose(o.mission?.meal==='pasta'?'rice':'pasta');people(o.mission?.guests||guests);limit(o.budget);go('Planner')}}>Explore another menu</button>
+     {backup&&<div className="box stack"><small>Alternative menu · {o.mission?.guests||guests} guests</small><h3>{recipes[backup.meal].name} · {money(backup.cost)}</h3><p>{Object.keys(backup.cart).map(k=>items[k].name).join(', ')}</p><small>Cancel this hold first to release your budget, then choose the alternative in Planner.</small></div>}
      <button onClick={()=>update(o,{stage:3,issue:null,refunded:true,cancelled:true,review:'Cancelled'},'Cancelled after stockout',{items:items.map(p=>({...p,stock:p.stock+(p.id===id?0:o.cart[p.id]||0)})),pantry:Object.entries(o.mission?.used||{}).reduce((a,[k,n])=>({...a,[k]:(a[k]||0)+n}),pantry)})}>Cancel & restore budget</button>
     </div>}
    <div className="spread"><h3>{o.mission?recipes[o.mission.meal].name:'Basket'}</h3><b>{money(o.cost)}</b></div>
@@ -207,9 +228,9 @@ function App(){
  <button className="flat place" onClick={()=>show('Delivery zone')}><MapPin size={17}/>{zones[zone]} · {eta} min</button>
  <nav className="links">{pages.map(p=><button key={p} className={page===p?'on':''} onClick={()=>go(p)}>{p}</button>)}<button className={rolesPage?'on':''} onClick={()=>go('Seller')}>Studio</button></nav>
  <div className="actions"><button className="icon" title="Change theme" aria-label="Change theme" onClick={()=>patch({theme:!s.theme})}>{s.theme?<Sun size={18}/>:<Moon size={18}/>}</button><button className="icon" title="Support" aria-label="Support" onClick={()=>show(help)}><MessagesSquare size={18}/></button><button className="bag" aria-label="Open basket" onClick={()=>show('Your basket')}><ShoppingBag size={18}/><span>Basket</span><b>{bag}</b></button></div></div></header>
- <main className="wrap">{pitch&&<div className="pitch spread"><div className="grow"><b>Pitch demo · {page==='Planner'?'01 / Plan':page==='Orders'?'02 / Recover':'Explore'}</b><div>{page==='Planner'?'Compare the three plans. Use Balanced, then confirm the simulated checkout.':page==='Orders'?(curr?.change?'Advance delivery or explore Studio for model results.':'Simulate a stockout, compare the price and approve a swap.'):'Your simulated store is shared across roles.'}</div></div><button onClick={()=>guide(false)}>End demo</button></div>}
+ <main className="wrap">{pitch&&<div className="pitch spread"><div className="grow"><b>Pitch demo · {page==='Planner'?'01 / Plan':page==='Orders'?'02 / Recover':'Explore'}</b><div>{page==='Planner'?'Compare the three plans. Use Balanced, then confirm the simulated checkout.':page==='Orders'?(curr?.change?'Advance delivery or explore Studio for model results.':'Simulate a stockout, compare the price and approve a swap.'):'Your simulated store is shared across roles.'}</div></div><button onClick={endPitch}>End demo</button></div>}
  {page==='Shop'?shop():page==='Planner'?planner():page==='Pantry'?pantryPage():page==='Orders'?orderPage():workspace()}</main>
- <footer className="wrap spread"><div>TokriQ · Simulated store · <a href="https://jadon0509.github.io/">Harshit Singh Jadon</a></div><div className="flex"><a href="https://github.com/Jadon0509/TokriQ">GitHub ↗</a><a href="https://www.themealdb.com/">TheMealDB</a><a href="https://unsplash.com/">Unsplash</a><button className="flat" onClick={()=>{if(window.confirm('Clear this device’s demo orders, pantry and settings?')){localStorage.removeItem(path);location.reload()}}}>Reset demo</button></div></footer>
+ <footer className="wrap spread"><div>TokriQ · Simulated store · <a href="https://jadon0509.github.io/">Harshit Singh Jadon</a></div><div className="flex"><a href="https://github.com/Jadon0509/TokriQ">GitHub ↗</a><a href="https://www.themealdb.com/">TheMealDB</a><a href="https://unsplash.com/">Unsplash</a><button className="flat" onClick={()=>{if(window.confirm('Clear this device’s demo orders, pantry and settings?')){if(pitch){sessionStorage.removeItem('tq-session');set(initial);go('Planner')}else{localStorage.removeItem(path);location.reload()}}}}>Reset demo</button></div></footer>
  {modal&&<div className="overlay" onClick={e=>{if(e.target===e.currentTarget)show('')}}><div className="drawer" tabIndex={-1} ref={drawer} role="dialog" aria-modal="true" aria-label={modal}>
   <div className="spread"><h2>{modal}</h2><button className="icon" aria-label="Close" onClick={()=>show('')}><X size={18}/></button></div>
   <div className="stack">

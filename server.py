@@ -155,5 +155,8 @@ def transition(oid: int, body: Change, user: str = Depends(role)):
         return dict(stage=stage,issue=issue,review=review,total=cost,basket=basket)
 
 
+from inference import router
+api.include_router(router(models))
+
 if Path("public").exists():
     api.mount("/", StaticFiles(directory="public", html=True))

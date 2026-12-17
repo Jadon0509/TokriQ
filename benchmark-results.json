@@ -1,0 +1,9 @@
+{
+  "requests": 400,
+  "workers": 8,
+  "sku_per_request": 30,
+  "median_ms": 8.88,
+  "p95_ms": 16.08,
+  "requests_per_second": 788.6,
+  "environment": "Local in-process ASGI, no network or database"
+}

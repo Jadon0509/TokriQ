@@ -11,6 +11,7 @@ ENV TOKRI_DB=/data/store.db
 COPY --from=ui /web/public ./public
 COPY --from=ui /web/catalog.json ./
 COPY server.py models.json ./
+COPY inference.py ./
 COPY public/ ./public/
 USER demo
 EXPOSE 8000

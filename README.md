@@ -1,5 +1,9 @@
 # TokriQ · Plan the meal. Save the cart.
 
+ 
+[Open TokriQ Live](https://tokriq-live.gardengnat32.chatgpt.site) · [Autopilot architecture, evaluation and API](ENGINEERING.md)
+
+The live multi-role pilot and the original static pitch walkthrough are separate deployments. To try the household planner, open the live pilot and choose **Autopilot**.
 [Launch the product demo](https://jadon0509.github.io/TokriQ/) · [Build and browser checks](https://github.com/Jadon0509/TokriQ/actions/workflows/launch.yml) · [Model training](train.py) · [Order API](server.py)
 
 A shopper has eight guests and ₹1,500 to spend. What happens if the cheese sells out after checkout? TokriQ plans a basket around the meal, pauses dispatch when an ingredient goes missing and asks the shopper to approve a priced alternative.

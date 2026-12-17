@@ -45,3 +45,16 @@ class Check(unittest.TestCase):
     def test_intent(self):
         self.assertEqual(self.c.get("/api/intent?q=pizza").json()["meal"],"pizza")
         self.assertIsNone(self.c.get("/api/intent?q=xyz").json()["meal"])
+
+class Intelligence(unittest.TestCase):
+    def test_inference(self):
+        with TestClient(server.api) as c:
+            item=dict(sku=14,last7=4,last28=10,pantry=1)
+            x=c.post('/api/ml/forecast',json=[item]).json()[0]
+            self.assertGreater(x['refill'],0)
+            self.assertEqual(c.post('/api/ml/forecast',json=[item,item]).status_code,422)
+            self.assertEqual(c.post('/api/ml/forecast',json=[dict(item,last7=31)]).status_code,422)
+            self.assertEqual(c.post('/api/ml/forecast',json=[dict(item,last7=0,last28=0)]).json()[0]['days'],None)
+            self.assertTrue(c.post('/api/ml/review',json=dict(amount=6000,recent=5,claims=4)).json()['review'])
+            self.assertFalse(c.post('/api/ml/review',json=dict(amount=100,recent=0,claims=0)).json()['review'])
+            self.assertIn('demand_mae', c.get('/api/ml/evaluation').json())
